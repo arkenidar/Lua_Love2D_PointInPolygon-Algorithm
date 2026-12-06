@@ -25,24 +25,18 @@ local polygon = {} -- initially empty
 -- note: "concave polygon" support check
 local polygon1 = { { x = 50, y = 50 }, { x = 50, y = 100 }, { x = 70, y = 70 }, { x = 100, y = 100 }, { x = 100, y = 50 }, } -- concave
 
-local polygon2 = { { 50, 50 }, { 50, 100 }, { 70, 70 }, { 100, 100 }, { 100, 50 }, }                                         -- concave
+local polygon2 = { { x = 50, y = 50 }, { x = 50, y = 100 }, { x = 70, y = 70 }, { x = 100, y = 100 }, { x = 100, y = 50 }, } -- concave
 
 -----------------------------------
 -- https://love2d.org/forums/viewtopic.php?p=239370#p239370
+-- DEPRECATED reference: convex-only, boundary excluded. Prefer in_polygon (or in_convex_polygon).
 local function inside_polygon(polygon, point)
-  local last = polygon[#polygon]
   for i = 1, #polygon do
-    local current = polygon[i]
-
-    local function halfplane(px, p1, p2)
-      return ((p2[1] - p1[1]) * (px[2] - p1[2]) - (p2[2] - p1[2]) * (px[1] - p1[1])) >= 0
-    end
-
-    if halfplane(point, last, current) then
+    local p1 = polygon[i]
+    local p2 = polygon[(i % #polygon) + 1]
+    if cross(p1, p2, point) >= 0 then
       return false
     end
-
-    last = current
   end
   return true
 end
@@ -53,7 +47,7 @@ function draw_polygon(polygon)
     for y = 0, 500 do
       local is_inside
       is_inside = in_concave_polygon(x, y, polygon) -- concave polygons also. such as 5-pointed stars.
-      ---is_inside = inside_polygon(polygon2, {x,y}) -- convex polygons only. not concave. such as triangles.
+      ---is_inside = inside_polygon(polygon2, { x = x, y = y }) -- convex polygons only. not concave. such as triangles.
       if is_inside then
         love.graphics.points({ { x, y } })
       end
@@ -79,8 +73,52 @@ function sign(x)
   end
 end
 
+-- ---- primitives -----------------------------------------------------------
+
+-- signed area of triangle (a, b, c): the 2D cross product of (b - a) and (c - a).
+-- This single value is the atomic "half-plane" quantity used throughout.
+function cross(a, b, c)
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+end
+
+-- which half-plane of the directed line a -> b contains point p (+1 / 0 / -1).
+function halfplane(p, a, b)
+  return sign(cross(a, b, p))
+end
+
+-- sign of the polygon's signed area (shoelace sum): +1 or -1 (0 = degenerate).
+function winding(polygon)
+  local sum = 0
+  for i = 1, #polygon do
+    local a = polygon[i]
+    local b = polygon[(i % #polygon) + 1]
+    sum = sum + a.x * b.y - b.x * a.y
+  end
+  return sign(sum)
+end
+
+-- true if p is inside or on the boundary of triangle (a, b, c), any winding.
+function point_in_triangle(p, a, b, c)
+  local d1 = cross(a, b, p)
+  local d2 = cross(b, c, p)
+  local d3 = cross(c, a, p)
+  local has_neg = (d1 < 0) or (d2 < 0) or (d3 < 0)
+  local has_pos = (d1 > 0) or (d2 > 0) or (d3 > 0)
+  return not (has_neg and has_pos)
+end
+
+-- true only if p is strictly inside triangle (a, b, c), any winding.
+-- (used to test whether a candidate ear/mouth triangle is "empty").
+function point_in_triangle_strict(p, a, b, c)
+  local d1 = cross(a, b, p)
+  local d2 = cross(b, c, p)
+  local d3 = cross(c, a, p)
+  return (d1 > 0 and d2 > 0 and d3 > 0) or (d1 < 0 and d2 < 0 and d3 < 0)
+end
+
+-- DEPRECATED alias: use halfplane(p, a, b) instead.
 function side(px, p1, p2)
-  return sign((p2.x - p1.x) * (px.y - p1.y) - (p2.y - p1.y) * (px.x - p1.x))
+  return halfplane(px, p1, p2)
 end
 
 function ring_index(index, size)
