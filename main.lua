@@ -215,6 +215,62 @@ function in_polygon(point, polygon)
   return in_polygon_by_difference(point, polygon)
 end
 
+-- ---- concave test by UNION : the polygon is a union of triangles ----------
+
+-- Ear-clipping decomposition. Represents a concave polygon as a UNION of
+-- triangles ("ears"); returns true if the point is inside any of them.
+-- This is the union counterpart to in_polygon_by_difference.
+function in_polygon_by_union(point, polygon)
+  if #polygon < 3 then return false end
+
+  local p = {}
+  for i = 1, #polygon do p[i] = polygon[i] end -- work on a copy
+
+  while #p >= 3 do
+    local W = winding(p)
+    if W == 0 then return false end
+
+    local ear = nil
+    for i = 1, #p do
+      local prev = p[((i - 2) % #p) + 1]
+      local v = p[i]
+      local next = p[(i % #p) + 1]
+
+      local turn = cross(prev, v, next)
+      if turn ~= 0 and sign(turn) == W then
+        local empty = true
+        for k = 1, #p do
+          if k ~= i and k ~= ((i - 2) % #p) + 1 and k ~= (i % #p) + 1 then
+            if point_in_triangle_strict(p[k], prev, v, next) then
+              empty = false
+              break
+            end
+          end
+        end
+        if empty then
+          ear = i
+          break
+        end
+      end
+    end
+
+    if ear == nil then
+      return false
+    end
+
+    local prev = p[((ear - 2) % #p) + 1]
+    local v = p[ear]
+    local next = p[(ear % #p) + 1]
+    if point_in_triangle(point, prev, v, next) then
+      return true
+    end
+
+    table.remove(p, ear)
+  end
+
+  return false
+end
+
 -- DEPRECATED: use in_polygon(point, polygon) instead.
 function in_concave_polygon(x, y, polygon)
   return in_polygon({ x = x, y = y }, polygon)
