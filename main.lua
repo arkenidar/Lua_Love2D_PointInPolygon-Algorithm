@@ -46,7 +46,7 @@ function draw_polygon(polygon)
   for x = 0, 500 do
     for y = 0, 500 do
       local is_inside
-      is_inside = in_concave_polygon(x, y, polygon) -- concave polygons also. such as 5-pointed stars.
+      is_inside = in_polygon({ x = x, y = y }, polygon) -- concave polygons also. such as 5-pointed stars.
       ---is_inside = inside_polygon(polygon2, { x = x, y = y }) -- convex polygons only. not concave. such as triangles.
       if is_inside then
         love.graphics.points({ { x, y } })
@@ -133,18 +133,22 @@ function ring_index(index, size)
   end
 end
 
--- x,y: a given point, polygon: a polygon (list of points)
-function in_convex_polygon(x, y, polygon)
-  -- minimum of 3 vertices
-  -- minimo 3 vertici oppure considerato punto esterno.
+-- point: a given point { x = .., y = .. }, polygon: a polygon (list of points).
+-- Winding-independent: the point must lie on the same side (or on the boundary)
+-- of every edge. Returns true for inside, false for outside.
+function in_convex_polygon(point, polygon)
   if #polygon < 3 then return false end
 
-  local point = { x = x, y = y }
+  local seen_neg = false
+  local seen_pos = false
   for i = 1, #polygon do
-    local i1, i2
-    i1 = ring_index(i, #polygon)
-    i2 = ring_index(i + 1, #polygon)
-    if side(point, polygon[i1], polygon[i2]) > 0 then
+    local d = cross(polygon[i], polygon[(i % #polygon) + 1], point)
+    if d < 0 then
+      seen_neg = true
+    elseif d > 0 then
+      seen_pos = true
+    end
+    if seen_neg and seen_pos then
       return false
     end
   end
@@ -152,77 +156,68 @@ function in_convex_polygon(x, y, polygon)
   return true
 end
 
-function in_concave_polygon(x, y, polygon)
-  -- minimum of 3 vertices
-  -- minimo 3 vertici oppure considerato punto esterno.
+-- ---- concave test by DIFFERENCE : convex core minus notch triangles -------
+
+-- Corrected mouth-removal algorithm (see geometric.js for the full rationale).
+-- Represents a concave polygon as:  polygon = convex_core MINUS notch triangles.
+function in_polygon_by_difference(point, polygon)
   if #polygon < 3 then return false end
 
-  while true do
-    -- find the first concavity vertex if there is one
-    -- trova la prima concavità se c'è, ovvero
-    -- il primo vertice che rende questo poligono un poligono concavo.
-    local p = polygon
-    local first_concavity_vertex = nil
+  local p = {}
+  for i = 1, #polygon do p[i] = polygon[i] end -- work on a copy
 
-    for i = 1, #polygon do
-      local i1, i2, i3
-      i1 = ring_index(i + 1, #polygon)
-      i2 = ring_index(i - 1, #polygon)
-      i3 = ring_index(i, #polygon)
-      local is_concavity = side(p[i1], p[i2], p[i3]) == 1
-      if is_concavity then
-        first_concavity_vertex = i
-        break
+  while true do
+    local W = winding(p)
+    if W == 0 then return false end
+
+    -- find the first mouth: a reflex vertex whose neighbour triangle is empty
+    local mouth = nil
+    for i = 1, #p do
+      local prev = p[((i - 2) % #p) + 1]
+      local v = p[i]
+      local next = p[(i % #p) + 1]
+
+      local turn = cross(prev, v, next)
+      if turn ~= 0 and sign(turn) ~= W then
+        local empty = true
+        for k = 1, #p do
+          if k ~= i and k ~= ((i - 2) % #p) + 1 and k ~= (i % #p) + 1 then
+            if point_in_triangle_strict(p[k], prev, v, next) then
+              empty = false
+              break
+            end
+          end
+        end
+        if empty then
+          mouth = i
+          break
+        end
       end
     end
 
-    -- if no concavity is found then the polygon is convex
-    -- senza concavità il poligono è convesso.
-    -- (la gestione dei poligoni convessi è semplice
-    -- e si combina con questa casistica dei poligoni anche concavi
-    -- se almeno una concavità è presente).
-    if first_concavity_vertex == nil then
-      return in_convex_polygon(x, y, polygon)
+    if mouth == nil then
+      return in_convex_polygon(point, p)
     end
 
-    -- if polygon is concave:
-    -- se il poligono è concavo:
-
-    -- form a "concavity triangle"
-    -- 1 - forma un triangolo di concavità
-    -- con il vertice concavo ed i 2 vertici adiacenti
-    local vertex_index = first_concavity_vertex
-
-    local i1, i2, i3
-    i1 = ring_index(vertex_index + 1, #polygon)
-    i2 = ring_index(vertex_index, #polygon)
-    i3 = ring_index(vertex_index - 1, #polygon)
-    local concavity = { polygon[i1], polygon[i2], polygon[i3] }
-
-    -- if point in "concavity triangle" return false (outside)
-    -- 2 - se il punto è nel triangolo di concavità (passo 1)
-    -- il punto è fuori
-    if in_convex_polygon(x, y, concavity) then
+    local prev = p[((mouth - 2) % #p) + 1]
+    local v = p[mouth]
+    local next = p[(mouth % #p) + 1]
+    if in_convex_polygon(point, { prev, v, next }) then
       return false
     end
 
-    -- form a new (!) polygon with the concavity removed
-    -- 3 - forma un nuovo poligono con questa concavità rimossa
-    -- (o meglio con rimosso il punto della prima concavità)
-
-    local new_polygon = {}
-    for i = 1, #polygon do
-      if i ~= vertex_index then
-        table.insert(new_polygon, polygon[i])
-      end
-    end
-
-    -- go to the cycle beginning using the polygon
-    -- with the concavity removed as a polygon to test
-    -- 4 - ripeti ma usando il nuovo poligono con
-    -- quel punto di concavità rimosso (passo 3) come poligono da testare
-    polygon = new_polygon
+    table.remove(p, mouth)
   end
+end
+
+-- Recommended entry point (difference decomposition).
+function in_polygon(point, polygon)
+  return in_polygon_by_difference(point, polygon)
+end
+
+-- DEPRECATED: use in_polygon(point, polygon) instead.
+function in_concave_polygon(x, y, polygon)
+  return in_polygon({ x = x, y = y }, polygon)
 end
 
 -- from: https://love2d.org/wiki/Debug
