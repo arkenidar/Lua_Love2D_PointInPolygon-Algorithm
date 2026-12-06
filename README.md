@@ -1,6 +1,22 @@
 # Lua_Love2D_PointInPolygon-Algorithm
 
-Algorithm implementation in Lua language. Based on a Love2D foundation.
+Point-in-polygon by **half-planes and convex decomposition**, in Lua on a Love2D
+foundation. Mirrors the JS version — see its README for the full framing and
+naming table: <https://github.com/arkenidar/point_in_polygon>.
+
+## API (normalized, in main.lua)
+
+- `cross(a, b, c)`, `halfplane(p, a, b)`, `winding(polygon)`
+- `point_in_triangle(p, a, b, c)`, `point_in_triangle_strict(p, a, b, c)`
+- `in_convex_polygon(point, polygon)` — convex PIP (intersection of half-planes)
+- `in_polygon_by_difference(point, polygon)` — corrected mouth removal
+- `in_polygon_by_union(point, polygon)` — ear clipping
+- `in_polygon(point, polygon)` — default = by difference
+
+Conventions: `point = { x = .., y = .. }`; `polygon = list of points`,
+non-self-intersecting; algorithms are winding-independent.
+Deprecated: `side` (use `halfplane`), `in_concave_polygon` (use `in_polygon`),
+`inside_polygon` (convex-only reference).
 
 ## using Love2D (i.e. Lua):
 

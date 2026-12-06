@@ -202,7 +202,7 @@ function in_polygon_by_difference(point, polygon)
     local prev = p[((mouth - 2) % #p) + 1]
     local v = p[mouth]
     local next = p[(mouth % #p) + 1]
-    if in_convex_polygon(point, { prev, v, next }) then
+    if point_in_triangle(point, prev, v, next) then
       return false
     end
 
